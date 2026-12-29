@@ -406,13 +406,18 @@ def apply_delivery_theme():
         <style>
         .stApp {
             background-color: #f5faf6;
-            color: #173b2a;
+            color: #000000 !important;
         }
         [data-testid="stSidebar"] {
             background-color: #e8f3eb;
+            color: #000000 !important;
+        }
+        .stApp *,
+        [data-testid="stSidebar"] * {
+            color: #000000 !important;
         }
         h1, h2, h3 {
-            color: #176b45;
+            color: #000000 !important;
         }
         [data-testid="stMetric"] {
             background-color: #e8f3eb;
@@ -421,19 +426,19 @@ def apply_delivery_theme():
             padding: 12px 16px;
         }
         [data-testid="stButton"] button {
-            background-color: #237a4b;
+            background-color: #cbe8d3;
             border: 1px solid #237a4b;
             border-radius: 7px;
-            color: white;
+            color: #000000 !important;
         }
         [data-testid="stButton"] button:hover {
-            background-color: #17633b;
+            background-color: #b5dcbf;
             border-color: #17633b;
-            color: white;
+            color: #000000 !important;
         }
         [data-baseweb="tag"] {
             background-color: #d3ead9;
-            color: #14532d;
+            color: #000000 !important;
         }
         </style>
         """,
