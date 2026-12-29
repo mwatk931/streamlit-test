@@ -6,6 +6,7 @@ import math
 from datetime import date, timedelta
 from pathlib import Path
 
+import altair as alt
 import streamlit as st
 
 
@@ -375,10 +376,98 @@ def make_summary_chart_data(comparison_rows, status):
 
     for row in comparison_rows:
         chart_rows.append(
-            {"Group": row["Group"], "Share (%)": row[percentage_column]}
+            {
+                "Group": row["Group"],
+                "Share (%)": row[percentage_column],
+                "Deliveries": row["Deliveries"],
+            }
         )
 
     return chart_rows
+
+
+def get_bar_axis_max(values, upper_limit=None):
+    """Set a chart maximum a little above its largest value."""
+    if not values:
+        return 1
+
+    largest_value = max(values)
+    if largest_value <= 0:
+        return 1
+
+    axis_max = math.ceil(largest_value * 1.08)
+    if upper_limit is not None:
+        axis_max = min(axis_max, upper_limit)
+
+    return max(axis_max, largest_value)
+
+
+def make_horizontal_bar_chart(
+    rows,
+    category_field,
+    value_field,
+    title,
+    bar_color,
+    upper_limit=None,
+):
+    """Build a readable horizontal bar chart with an automatic value range."""
+    values = [row[value_field] for row in rows]
+    axis_max = get_bar_axis_max(values, upper_limit)
+    value_title = value_field.replace("_", " ")
+    value_format = ".1f" if "%" in value_field else ",.0f"
+    tooltip_fields = [
+        alt.Tooltip(f"{category_field}:N", title=category_field),
+        alt.Tooltip(f"{value_field}:Q", title=value_title, format=value_format),
+    ]
+
+    if "Deliveries" in rows[0] and value_field != "Deliveries":
+        tooltip_fields.append(
+            alt.Tooltip("Deliveries:Q", title="Deliveries", format=",.0f")
+        )
+
+    chart = (
+        alt.Chart(alt.Data(values=rows))
+        .mark_bar(color=bar_color, cornerRadiusEnd=5)
+        .encode(
+            x=alt.X(
+                f"{value_field}:Q",
+                title=value_title.title(),
+                scale=alt.Scale(domain=[0, axis_max], nice=False),
+                axis=alt.Axis(
+                    grid=True,
+                    gridColor="#d8e1eb",
+                    labelColor="#1f2937",
+                    titleColor="#111827",
+                ),
+            ),
+            y=alt.Y(
+                f"{category_field}:N",
+                title=None,
+                sort=alt.SortField(field=value_field, order="descending"),
+                axis=alt.Axis(
+                    labelColor="#1f2937",
+                    labelLimit=240,
+                ),
+            ),
+            tooltip=tooltip_fields,
+        )
+        .properties(
+            title=title,
+            height=max(220, min(620, len(rows) * 32)),
+        )
+        .configure(
+            background="#ffffff",
+            axis=alt.Axis(labelFontSize=12, titleFontSize=13),
+            title=alt.TitleConfig(
+                anchor="start",
+                color="#0b1f33",
+                fontSize=16,
+            ),
+            view=alt.ViewConfig(stroke=None),
+        )
+    )
+
+    return chart
 
 
 def find_pattern_extremes(comparison_rows, status):
@@ -400,45 +489,54 @@ def find_pattern_extremes(comparison_rows, status):
 
 
 def apply_delivery_theme():
-    """Apply a simple green visual theme to the dashboard."""
+    """Apply a navy, blue, and green theme with high text contrast."""
     st.markdown(
         """
         <style>
         .stApp {
-            background-color: #f5faf6;
-            color: #000000 !important;
+            background-color: #071a2c !important;
+        }
+        [data-testid="stAppViewContainer"] {
+            background-color: #071a2c !important;
+        }
+        [data-testid="stMain"] {
+            background-color: #f3f6fa !important;
+            color: #111827 !important;
+        }
+        [data-testid="stMain"] * {
+            color: #111827 !important;
         }
         [data-testid="stSidebar"] {
-            background-color: #e8f3eb;
-            color: #000000 !important;
+            background-color: #102a43 !important;
         }
-        .stApp *,
         [data-testid="stSidebar"] * {
-            color: #000000 !important;
+            color: #f8fafc !important;
         }
-        h1, h2, h3 {
-            color: #000000 !important;
+        [data-testid="stSidebar"] [data-baseweb="tag"],
+        [data-testid="stSidebar"] [data-baseweb="tag"] * {
+            background-color: #b7e4c7 !important;
+            color: #102a43 !important;
+        }
+        [data-testid="stHeader"] {
+            background-color: transparent !important;
         }
         [data-testid="stMetric"] {
-            background-color: #e8f3eb;
+            background-color: #ffffff;
+            border: 1px solid #d5e0eb;
             border-left: 4px solid #2e8b57;
             border-radius: 8px;
             padding: 12px 16px;
         }
         [data-testid="stButton"] button {
-            background-color: #cbe8d3;
-            border: 1px solid #237a4b;
+            background-color: #b7e4c7;
+            border: 1px solid #2e8b57;
             border-radius: 7px;
-            color: #000000 !important;
+            color: #102a43 !important;
         }
         [data-testid="stButton"] button:hover {
-            background-color: #b5dcbf;
-            border-color: #17633b;
-            color: #000000 !important;
-        }
-        [data-baseweb="tag"] {
-            background-color: #d3ead9;
-            color: #000000 !important;
+            background-color: #95d5b2;
+            border-color: #1b7a50;
+            color: #102a43 !important;
         }
         </style>
         """,
@@ -484,10 +582,18 @@ def show_overview(records, matching_records):
     for index, status in enumerate(sorted(status_counts)):
         columns[index].metric(status, f"{status_counts[status]:,}")
 
-    st.bar_chart(make_status_chart_data(matching_records), x="Status", y="Deliveries")
+    chart = make_horizontal_bar_chart(
+        make_status_chart_data(matching_records),
+        category_field="Status",
+        value_field="Deliveries",
+        title="Delivery outcomes",
+        bar_color="#2878c7",
+    )
+    st.altair_chart(chart, use_container_width=True, theme=None)
     st.caption(
         "Status categories are shown separately; Late, Failed, and Cancelled "
-        "are not combined."
+        "are not combined. The scale starts at zero and automatically leaves "
+        "space above the largest count."
     )
 
 
@@ -500,7 +606,7 @@ def show_record_explorer(matching_records):
         st.info("Try changing one or more filters in the sidebar.")
         return
 
-    st.dataframe(matching_records, use_container_width=True, hide_index=True)
+    st.dataframe(matching_records, width="stretch", hide_index=True)
 
 
 def show_statistics(matching_records):
@@ -552,7 +658,7 @@ def show_statistics(matching_records):
             ranking_row[column.replace("_", " ").title()] = record[column]
         ranking_rows.append(ranking_row)
 
-    st.dataframe(ranking_rows, use_container_width=True, hide_index=True)
+    st.dataframe(ranking_rows, width="stretch", hide_index=True)
     st.caption(
         "Ties keep the original CSV order. If fewer than 10 records match, "
         "all matching records are shown."
@@ -601,10 +707,19 @@ def show_patterns(matching_records):
     selected_status = st.selectbox("Show this status in the chart", statuses)
     chart_rows = make_summary_chart_data(comparison_rows, selected_status)
 
-    st.bar_chart(chart_rows, x="Group", y="Share (%)")
+    chart = make_horizontal_bar_chart(
+        chart_rows,
+        category_field="Group",
+        value_field="Share (%)",
+        title=f"{selected_status} share by {group_choice.lower()}",
+        bar_color="#2e8b57",
+        upper_limit=100,
+    )
+    st.altair_chart(chart, use_container_width=True, theme=None)
     st.caption(
         f"Bars show the share of each group's deliveries marked "
-        f"{selected_status}. Shares use that group's total as the denominator."
+        f"{selected_status}. Shares use that group's total as the denominator. "
+        "The scale starts at zero and auto-adjusts above the largest share."
     )
 
     highest, lowest = find_pattern_extremes(comparison_rows, selected_status)
@@ -634,7 +749,7 @@ def show_patterns(matching_records):
             f"{lowest['Deliveries']} deliveries",
         )
 
-    st.dataframe(comparison_rows, use_container_width=True, hide_index=True)
+    st.dataframe(comparison_rows, width="stretch", hide_index=True)
     st.info(
         "These are descriptive patterns in this dataset. They do not show "
         "that a group or characteristic caused an outcome. Check group sizes "
