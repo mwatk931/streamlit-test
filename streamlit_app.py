@@ -381,23 +381,93 @@ def make_summary_chart_data(comparison_rows, status):
     return chart_rows
 
 
+def find_pattern_extremes(comparison_rows, status):
+    """Find the groups with the highest and lowest share of one status."""
+    if not comparison_rows:
+        return None, None
+
+    percentage_column = f"{status} %"
+    highest = comparison_rows[0]
+    lowest = comparison_rows[0]
+
+    for row in comparison_rows[1:]:
+        if row[percentage_column] > highest[percentage_column]:
+            highest = row
+        if row[percentage_column] < lowest[percentage_column]:
+            lowest = row
+
+    return highest, lowest
+
+
+def apply_delivery_theme():
+    """Apply a simple green visual theme to the dashboard."""
+    st.markdown(
+        """
+        <style>
+        .stApp {
+            background-color: #f5faf6;
+            color: #173b2a;
+        }
+        [data-testid="stSidebar"] {
+            background-color: #e8f3eb;
+        }
+        h1, h2, h3 {
+            color: #176b45;
+        }
+        [data-testid="stMetric"] {
+            background-color: #e8f3eb;
+            border-left: 4px solid #2e8b57;
+            border-radius: 8px;
+            padding: 12px 16px;
+        }
+        [data-testid="stButton"] button {
+            background-color: #237a4b;
+            border: 1px solid #237a4b;
+            border-radius: 7px;
+            color: white;
+        }
+        [data-testid="stButton"] button:hover {
+            background-color: #17633b;
+            border-color: #17633b;
+            color: white;
+        }
+        [data-baseweb="tag"] {
+            background-color: #d3ead9;
+            color: #14532d;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def show_dashboard_summary(records, matching_records):
+    """Keep the main dashboard metrics visible above each selected section."""
+    status_counts = count_statuses(matching_records)
+    metric_columns = st.columns(4)
+    metric_columns[0].metric("Loaded deliveries", f"{len(records):,}")
+    metric_columns[1].metric("Deliveries in view", f"{len(matching_records):,}")
+
+    if matching_records:
+        delivered = status_counts.get("Delivered", 0)
+        late = status_counts.get("Late", 0)
+        delivered_share = delivered / len(matching_records) * 100
+        late_share = late / len(matching_records) * 100
+        metric_columns[2].metric(
+            "Delivered", f"{delivered:,} ({delivered_share:.1f}%)"
+        )
+        metric_columns[3].metric("Late", f"{late:,} ({late_share:.1f}%)")
+    else:
+        metric_columns[2].metric("Delivered", "No matches")
+        metric_columns[3].metric("Late", "No matches")
+
+
 def show_overview(records, matching_records):
     """Display the record count and outcome totals."""
     st.header("Overview")
     st.write(
         "Use the sidebar to choose a section and filter the delivery records."
     )
-
-    first_metric, second_metric, third_metric = st.columns(3)
-    first_metric.metric("All records", f"{len(records):,}")
-    second_metric.metric("Matching records", f"{len(matching_records):,}")
-
-    if matching_records:
-        late_count = count_statuses(matching_records).get("Late", 0)
-        late_share = (late_count / len(matching_records)) * 100
-        third_metric.metric("Late in current selection", f"{late_share:.1f}%")
-    else:
-        third_metric.metric("Late in current selection", "No matches")
 
     st.subheader("Status totals for the current selection")
     if not matching_records:
@@ -531,10 +601,39 @@ def show_patterns(matching_records):
         f"Bars show the share of each group's deliveries marked "
         f"{selected_status}. Shares use that group's total as the denominator."
     )
+
+    highest, lowest = find_pattern_extremes(comparison_rows, selected_status)
+    st.subheader("What stands out")
+    if highest["Group"] == lowest["Group"]:
+        st.info(
+            f"{highest['Group']} has the only displayed group share: "
+            f"{highest[f'{selected_status} %']:.1f}%."
+        )
+    elif highest[f"{selected_status} %"] == lowest[f"{selected_status} %"]:
+        st.info(
+            f"All displayed groups have the same {selected_status} share "
+            f"({highest[f'{selected_status} %']:.1f}%)."
+        )
+    else:
+        high_column, low_column = st.columns(2)
+        high_column.metric(
+            "Highest share",
+            highest["Group"],
+            f"{highest[f'{selected_status} %']:.1f}% of "
+            f"{highest['Deliveries']} deliveries",
+        )
+        low_column.metric(
+            "Lowest share",
+            lowest["Group"],
+            f"{lowest[f'{selected_status} %']:.1f}% of "
+            f"{lowest['Deliveries']} deliveries",
+        )
+
     st.dataframe(comparison_rows, use_container_width=True, hide_index=True)
     st.info(
         "These are descriptive patterns in this dataset. They do not show "
-        "that a group or characteristic caused an outcome."
+        "that a group or characteristic caused an outcome. Check group sizes "
+        "before interpreting a percentage."
     )
 
     if group_choice == "Parcel weight band":
@@ -576,7 +675,6 @@ def make_sidebar(records):
         "Choose a section",
         ("Overview", "Explore records", "Statistics and rankings", "Patterns", "Help"),
     )
-    st.sidebar.subheader("Filters")
 
     status_options = sorted({record["status"] for record in records})
     priority_options = sorted({record["priority"] for record in records})
@@ -600,64 +698,70 @@ def make_sidebar(records):
         "filter_custom_dates": (first_date, last_date),
     }
 
-    if st.session_state.get("filter_state_version") != 2:
-        for key, default_value in default_values.items():
-            st.session_state[key] = default_value
-        st.session_state["filter_state_version"] = 2
-    else:
-        for key, default_value in default_values.items():
-            if key not in st.session_state:
+    with st.sidebar.expander("Filters", expanded=False):
+        if st.session_state.get("filter_state_version") != 2:
+            for key, default_value in default_values.items():
                 st.session_state[key] = default_value
+            st.session_state["filter_state_version"] = 2
+        else:
+            for key, default_value in default_values.items():
+                if key not in st.session_state:
+                    st.session_state[key] = default_value
 
-    if st.sidebar.button("Reset filters"):
-        for key, default_value in default_values.items():
-            st.session_state[key] = default_value
-        st.rerun()
+        if st.button("Reset filters"):
+            for key, default_value in default_values.items():
+                st.session_state[key] = default_value
+            st.rerun()
 
-    selected_statuses = st.sidebar.multiselect(
-        "Status", status_options, key="filter_statuses"
-    )
-    selected_priorities = st.sidebar.multiselect(
-        "Priority", priority_options, key="filter_priorities"
-    )
-    selected_locations = st.sidebar.multiselect(
-        "Location ID", location_options, key="filter_locations"
-    )
-    selected_customers = st.sidebar.multiselect(
-        "Customer ID", customer_options, key="filter_customers"
-    )
-    selected_depots = st.sidebar.multiselect(
-        "Depot ID", depot_options, key="filter_depots"
-    )
-    selected_drivers = st.sidebar.multiselect(
-        "Driver ID", driver_options, key="filter_drivers"
-    )
-    selected_vehicles = st.sidebar.multiselect(
-        "Vehicle ID", vehicle_options, key="filter_vehicles"
-    )
-    date_choice = st.sidebar.selectbox(
-        "Date range",
-        ("All dates", "Last 7 days of data", "Last 30 days of data", "Custom range"),
-        key="filter_date_choice",
-    )
-
-    if date_choice == "Custom range":
-        custom_dates = st.sidebar.date_input(
-            "Choose dates",
-            min_value=first_date,
-            max_value=last_date,
-            key="filter_custom_dates",
+        selected_statuses = st.multiselect(
+            "Status", status_options, key="filter_statuses"
         )
-    else:
-        custom_dates = st.session_state["filter_custom_dates"]
+        selected_priorities = st.multiselect(
+            "Priority", priority_options, key="filter_priorities"
+        )
+        selected_locations = st.multiselect(
+            "Location ID", location_options, key="filter_locations"
+        )
+        selected_customers = st.multiselect(
+            "Customer ID", customer_options, key="filter_customers"
+        )
+        selected_depots = st.multiselect(
+            "Depot ID", depot_options, key="filter_depots"
+        )
+        selected_drivers = st.multiselect(
+            "Driver ID", driver_options, key="filter_drivers"
+        )
+        selected_vehicles = st.multiselect(
+            "Vehicle ID", vehicle_options, key="filter_vehicles"
+        )
+        date_choice = st.selectbox(
+            "Date range",
+            (
+                "All dates",
+                "Last 7 days of data",
+                "Last 30 days of data",
+                "Custom range",
+            ),
+            key="filter_date_choice",
+        )
 
-    start_date, end_date = get_date_range(
-        date_choice, first_date, last_date, custom_dates
-    )
-    st.sidebar.caption(
-        "Empty selections include all values for that filter. Use Reset filters "
-        "to clear every selection."
-    )
+        if date_choice == "Custom range":
+            custom_dates = st.date_input(
+                "Choose dates",
+                min_value=first_date,
+                max_value=last_date,
+                key="filter_custom_dates",
+            )
+        else:
+            custom_dates = st.session_state["filter_custom_dates"]
+
+        start_date, end_date = get_date_range(
+            date_choice, first_date, last_date, custom_dates
+        )
+        st.caption(
+            "Empty selections include all values for that filter. Use Reset "
+            "filters to clear every selection."
+        )
 
     return (
         page,
@@ -676,7 +780,9 @@ def make_sidebar(records):
 def main():
     """Load the records and show the selected part of the dashboard."""
     st.set_page_config(page_title="Delivery Performance Explorer", layout="wide")
+    apply_delivery_theme()
     st.title("Delivery Performance Explorer")
+    st.caption("A quick view of delivery outcomes, with filters and pattern clues.")
 
     try:
         records = load_data()
@@ -714,6 +820,9 @@ def main():
         start_date,
         end_date,
     )
+
+    show_dashboard_summary(records, matching_records)
+    st.divider()
 
     if page == "Overview":
         show_overview(records, matching_records)
