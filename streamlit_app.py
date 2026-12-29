@@ -142,10 +142,10 @@ def filter_records(
     statuses,
     priorities,
     locations,
-    customer,
-    depot,
-    driver,
-    vehicle,
+    customers,
+    depots,
+    drivers,
+    vehicles,
     start_date,
     end_date,
 ):
@@ -159,13 +159,13 @@ def filter_records(
             continue
         if locations and record["location_id"] not in locations:
             continue
-        if customer != "All" and record["customer_id"] != customer:
+        if customers and record["customer_id"] not in customers:
             continue
-        if depot != "All" and record["depot_id"] != depot:
+        if depots and record["depot_id"] not in depots:
             continue
-        if driver != "All" and record["driver_id"] != driver:
+        if drivers and record["driver_id"] not in drivers:
             continue
-        if vehicle != "All" and record["vehicle_id"] != vehicle:
+        if vehicles and record["vehicle_id"] not in vehicles:
             continue
         if record["date"] < start_date or record["date"] > end_date:
             continue
@@ -551,7 +551,7 @@ def show_help():
         """
         - Choose a section from the sidebar and use its filters. An empty
           multi-select means all values for that filter.
-        - Customer, depot, driver, and vehicle selectors each start at All.
+        - Customer, depot, driver, and vehicle filters work the same way.
         - Date presets use the latest date found in the CSV; the custom option
           lets you choose a date range.
         - The same filters apply to the overview, table, statistics, rankings,
@@ -581,30 +581,33 @@ def make_sidebar(records):
     status_options = sorted({record["status"] for record in records})
     priority_options = sorted({record["priority"] for record in records})
     location_options = sorted({record["location_id"] for record in records})
-    customer_options = ["All"] + sorted(
-        {record["customer_id"] for record in records}
-    )
-    depot_options = ["All"] + sorted({record["depot_id"] for record in records})
-    driver_options = ["All"] + sorted({record["driver_id"] for record in records})
-    vehicle_options = ["All"] + sorted({record["vehicle_id"] for record in records})
+    customer_options = sorted({record["customer_id"] for record in records})
+    depot_options = sorted({record["depot_id"] for record in records})
+    driver_options = sorted({record["driver_id"] for record in records})
+    vehicle_options = sorted({record["vehicle_id"] for record in records})
     first_date = min(record["date"] for record in records)
     last_date = max(record["date"] for record in records)
 
     default_values = {
-        "filter_statuses": status_options,
-        "filter_priorities": priority_options,
-        "filter_locations": location_options,
-        "filter_customer": "All",
-        "filter_depot": "All",
-        "filter_driver": "All",
-        "filter_vehicle": "All",
+        "filter_statuses": [],
+        "filter_priorities": [],
+        "filter_locations": [],
+        "filter_customers": [],
+        "filter_depots": [],
+        "filter_drivers": [],
+        "filter_vehicles": [],
         "filter_date_choice": "All dates",
         "filter_custom_dates": (first_date, last_date),
     }
 
-    for key, default_value in default_values.items():
-        if key not in st.session_state:
+    if st.session_state.get("filter_state_version") != 2:
+        for key, default_value in default_values.items():
             st.session_state[key] = default_value
+        st.session_state["filter_state_version"] = 2
+    else:
+        for key, default_value in default_values.items():
+            if key not in st.session_state:
+                st.session_state[key] = default_value
 
     if st.sidebar.button("Reset filters"):
         for key, default_value in default_values.items():
@@ -620,17 +623,17 @@ def make_sidebar(records):
     selected_locations = st.sidebar.multiselect(
         "Location ID", location_options, key="filter_locations"
     )
-    selected_customer = st.sidebar.selectbox(
-        "Customer ID", customer_options, key="filter_customer"
+    selected_customers = st.sidebar.multiselect(
+        "Customer ID", customer_options, key="filter_customers"
     )
-    selected_depot = st.sidebar.selectbox(
-        "Depot ID", depot_options, key="filter_depot"
+    selected_depots = st.sidebar.multiselect(
+        "Depot ID", depot_options, key="filter_depots"
     )
-    selected_driver = st.sidebar.selectbox(
-        "Driver ID", driver_options, key="filter_driver"
+    selected_drivers = st.sidebar.multiselect(
+        "Driver ID", driver_options, key="filter_drivers"
     )
-    selected_vehicle = st.sidebar.selectbox(
-        "Vehicle ID", vehicle_options, key="filter_vehicle"
+    selected_vehicles = st.sidebar.multiselect(
+        "Vehicle ID", vehicle_options, key="filter_vehicles"
     )
     date_choice = st.sidebar.selectbox(
         "Date range",
@@ -651,17 +654,20 @@ def make_sidebar(records):
     start_date, end_date = get_date_range(
         date_choice, first_date, last_date, custom_dates
     )
-    st.sidebar.caption("Clear a multi-select to include all values for that filter.")
+    st.sidebar.caption(
+        "Empty selections include all values for that filter. Use Reset filters "
+        "to clear every selection."
+    )
 
     return (
         page,
         selected_statuses,
         selected_priorities,
         selected_locations,
-        selected_customer,
-        selected_depot,
-        selected_driver,
-        selected_vehicle,
+        selected_customers,
+        selected_depots,
+        selected_drivers,
+        selected_vehicles,
         start_date,
         end_date,
     )
@@ -688,10 +694,10 @@ def main():
         selected_statuses,
         selected_priorities,
         selected_locations,
-        selected_customer,
-        selected_depot,
-        selected_driver,
-        selected_vehicle,
+        selected_customers,
+        selected_depots,
+        selected_drivers,
+        selected_vehicles,
         start_date,
         end_date,
     ) = make_sidebar(records)
@@ -723,4 +729,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
