@@ -435,9 +435,9 @@ def make_horizontal_bar_chart(
                 scale=alt.Scale(domain=[0, axis_max], nice=False),
                 axis=alt.Axis(
                     grid=True,
-                    gridColor="#d8e1eb",
-                    labelColor="#1f2937",
-                    titleColor="#111827",
+                    gridColor="#29465f",
+                    labelColor="#dce8f3",
+                    titleColor="#e6edf7",
                 ),
             ),
             y=alt.Y(
@@ -445,7 +445,7 @@ def make_horizontal_bar_chart(
                 title=None,
                 sort=alt.SortField(field=value_field, order="descending"),
                 axis=alt.Axis(
-                    labelColor="#1f2937",
+                    labelColor="#dce8f3",
                     labelLimit=240,
                 ),
             ),
@@ -456,11 +456,16 @@ def make_horizontal_bar_chart(
             height=max(220, min(620, len(rows) * 32)),
         )
         .configure(
-            background="#ffffff",
-            axis=alt.Axis(labelFontSize=12, titleFontSize=13),
+            background="#0b1f33",
+            axis=alt.Axis(
+                labelColor="#dce8f3",
+                titleColor="#e6edf7",
+                labelFontSize=12,
+                titleFontSize=13,
+            ),
             title=alt.TitleConfig(
                 anchor="start",
-                color="#0b1f33",
+                color="#f1f5f9",
                 fontSize=16,
             ),
             view=alt.ViewConfig(stroke=None),
@@ -500,43 +505,49 @@ def apply_delivery_theme():
             background-color: #071a2c !important;
         }
         [data-testid="stMain"] {
-            background-color: #f3f6fa !important;
-            color: #111827 !important;
+            background-color: #071a2c !important;
+            color: #e6edf7 !important;
         }
         [data-testid="stMain"] * {
-            color: #111827 !important;
+            color: #e6edf7 !important;
         }
         [data-testid="stSidebar"] {
-            background-color: #102a43 !important;
+            background-color: #0b2138 !important;
         }
         [data-testid="stSidebar"] * {
-            color: #f8fafc !important;
+            color: #e6edf7 !important;
         }
         [data-testid="stSidebar"] [data-baseweb="tag"],
         [data-testid="stSidebar"] [data-baseweb="tag"] * {
-            background-color: #b7e4c7 !important;
-            color: #102a43 !important;
+            background-color: #174a3a !important;
+            color: #d9fbe6 !important;
         }
         [data-testid="stHeader"] {
             background-color: transparent !important;
         }
         [data-testid="stMetric"] {
-            background-color: #ffffff;
-            border: 1px solid #d5e0eb;
+            background-color: #102a43;
+            border: 1px solid #234661;
             border-left: 4px solid #2e8b57;
             border-radius: 8px;
             padding: 12px 16px;
         }
         [data-testid="stButton"] button {
-            background-color: #b7e4c7;
+            background-color: #176b4a;
             border: 1px solid #2e8b57;
             border-radius: 7px;
-            color: #102a43 !important;
+            color: #e6edf7 !important;
         }
         [data-testid="stButton"] button:hover {
-            background-color: #95d5b2;
+            background-color: #20865d;
             border-color: #1b7a50;
-            color: #102a43 !important;
+            color: #f1f5f9 !important;
+        }
+        #vg-tooltip-element,
+        .vega-tooltip {
+            background-color: #102a43 !important;
+            border: 1px solid #2e8b57 !important;
+            color: #e6edf7 !important;
         }
         </style>
         """,
