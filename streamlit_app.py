@@ -48,72 +48,68 @@ STATISTIC_COLUMNS = (
 )
 
 
+def check_headers(headers):
+    """Make sure the CSV has the columns this app needs."""
+    if headers is None:
+        raise ValueError("The CSV is empty or has no header row.")
+
+    if len(headers) != len(set(headers)):
+        raise ValueError("The CSV has duplicate column names.")
+
+    missing_columns = []
+    for column in REQUIRED_COLUMNS + NUMERIC_COLUMNS:
+        if column not in headers and column not in missing_columns:
+            missing_columns.append(column)
+
+    if missing_columns:
+        raise ValueError("Missing required columns: " + ", ".join(missing_columns))
+
+
+def prepare_record(csv_row, line_number):
+    """Clean one row and convert its date and number values."""
+    if None in csv_row:
+        raise ValueError(f"Line {line_number} has too many values.")
+
+    record = {}
+    for column, value in csv_row.items():
+        if value is None:
+            raise ValueError(f"Line {line_number} is missing {column}.")
+        record[column] = value.strip()
+
+    for column in REQUIRED_COLUMNS:
+        if record[column] == "":
+            raise ValueError(f"Line {line_number} has a blank {column}.")
+
+    try:
+        record["date"] = date.fromisoformat(record["date"])
+    except ValueError as error:
+        raise ValueError(f"Line {line_number} has an invalid date.") from error
+
+    for column in NUMERIC_COLUMNS:
+        try:
+            number = float(record[column])
+        except ValueError as error:
+            raise ValueError(
+                f"Line {line_number} has a non-numeric {column} value."
+            ) from error
+
+        if not math.isfinite(number):
+            raise ValueError(f"Line {line_number} has an invalid {column} value.")
+        record[column] = number
+
+    return record
+
+
 def load_data(file_path=DATA_FILE):
-    """Load the CSV, check its structure, and prepare values for analysis."""
+    """Read the CSV file and return its delivery records."""
     try:
         with file_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
             reader = csv.DictReader(csv_file)
-
-            if reader.fieldnames is None:
-                raise ValueError("The CSV is empty or has no header row.")
-
-            if len(reader.fieldnames) != len(set(reader.fieldnames)):
-                raise ValueError("The CSV has duplicate column names.")
-
-            missing_columns = []
-            columns_to_check = REQUIRED_COLUMNS + NUMERIC_COLUMNS
-            for column in columns_to_check:
-                if column not in reader.fieldnames and column not in missing_columns:
-                    missing_columns.append(column)
-
-            if missing_columns:
-                missing_text = ", ".join(missing_columns)
-                raise ValueError(f"Missing required columns: {missing_text}")
+            check_headers(reader.fieldnames)
 
             records = []
             for line_number, csv_row in enumerate(reader, start=2):
-                if None in csv_row:
-                    raise ValueError(
-                        f"Line {line_number} has more values than the header."
-                    )
-
-                record = {}
-                for column in reader.fieldnames:
-                    value = csv_row.get(column)
-                    if value is None:
-                        raise ValueError(
-                            f"Line {line_number} is missing a value in {column}."
-                        )
-                    record[column] = value.strip()
-
-                for column in REQUIRED_COLUMNS:
-                    if not record[column]:
-                        raise ValueError(
-                            f"Line {line_number} has a blank {column} value."
-                        )
-
-                try:
-                    record["date"] = date.fromisoformat(record["date"])
-                except ValueError as error:
-                    raise ValueError(
-                        f"Line {line_number} has an invalid date."
-                    ) from error
-
-                for column in NUMERIC_COLUMNS:
-                    try:
-                        number = float(record[column])
-                    except ValueError as error:
-                        raise ValueError(
-                            f"Line {line_number} has a non-numeric "
-                            f"{column} value."
-                        ) from error
-
-                    if not math.isfinite(number):
-                        raise ValueError(
-                            f"Line {line_number} has an invalid {column} value."
-                        )
-                    record[column] = number
-
+                record = prepare_record(csv_row, line_number)
                 records.append(record)
 
     except OSError as error:
@@ -136,6 +132,15 @@ def count_statuses(records):
         counts[status] = counts.get(status, 0) + 1
 
     return counts
+
+
+def get_options(records, column):
+    """Return the sorted unique values from one CSV column."""
+    values = set()
+    for record in records:
+        values.add(record[column])
+
+    return sorted(values)
 
 
 def filter_records(
@@ -202,6 +207,7 @@ def insertion_sort_values(values):
         current_value = sorted_values[current_index]
         position = current_index - 1
 
+        # Move larger numbers right until the current number fits.
         while position >= 0 and sorted_values[position] > current_value:
             sorted_values[position + 1] = sorted_values[position]
             position -= 1
@@ -290,6 +296,8 @@ def insertion_sort_records(records, numeric_column, descending=False):
         current_value = current_record[numeric_column]
         position = current_index - 1
 
+        # Make room for this record by moving records with smaller/larger
+        # values to the right.
         while position >= 0:
             previous_value = sorted_records[position][numeric_column]
             if descending:
@@ -319,31 +327,40 @@ def make_weight_band(weight):
     return "15 kg or more"
 
 
+def get_group_name(record, group_choice):
+    """Choose which value to use when grouping one delivery."""
+    if group_choice == "Priority":
+        return record["priority"]
+    if group_choice == "Location ID":
+        return record["location_id"]
+
+    return make_weight_band(record["parcel_weight_kg"])
+
+
 def make_outcome_comparison(records, group_choice):
     """Count statuses and calculate shares within each selected group."""
     grouped_counts = {}
-    statuses = sorted(
-        set(STATUS_NAMES).union(record["status"] for record in records)
-    )
+    statuses = list(STATUS_NAMES)
 
     for record in records:
-        if group_choice == "Priority":
-            group_name = record["priority"]
-        elif group_choice == "Location ID":
-            group_name = record["location_id"]
-        else:
-            group_name = make_weight_band(record["parcel_weight_kg"])
+        if record["status"] not in statuses:
+            statuses.append(record["status"])
 
+        group_name = get_group_name(record, group_choice)
         if group_name not in grouped_counts:
             grouped_counts[group_name] = {}
 
         status_counts = grouped_counts[group_name]
         status_counts[record["status"]] = status_counts.get(record["status"], 0) + 1
 
+    statuses.sort()
     comparison_rows = []
     for group_name in sorted(grouped_counts):
         status_counts = grouped_counts[group_name]
-        group_total = sum(status_counts.values())
+        group_total = 0
+        for count in status_counts.values():
+            group_total += count
+
         result_row = {"Group": group_name, "Deliveries": group_total}
 
         for status in statuses:
@@ -379,27 +396,10 @@ def make_summary_chart_data(comparison_rows, status):
             {
                 "Group": row["Group"],
                 "Share (%)": row[percentage_column],
-                "Deliveries": row["Deliveries"],
             }
         )
 
     return chart_rows
-
-
-def get_bar_axis_max(values, upper_limit=None):
-    """Set a chart maximum a little above its largest value."""
-    if not values:
-        return 1
-
-    largest_value = max(values)
-    if largest_value <= 0:
-        return 1
-
-    axis_max = math.ceil(largest_value * 1.08)
-    if upper_limit is not None:
-        axis_max = min(axis_max, upper_limit)
-
-    return max(axis_max, largest_value)
 
 
 def make_horizontal_bar_chart(
@@ -410,69 +410,40 @@ def make_horizontal_bar_chart(
     bar_color,
     upper_limit=None,
 ):
-    """Build a readable horizontal bar chart with an automatic value range."""
-    values = [row[value_field] for row in rows]
-    axis_max = get_bar_axis_max(values, upper_limit)
-    value_title = value_field.replace("_", " ")
-    value_format = ".1f" if "%" in value_field else ",.0f"
-    tooltip_fields = [
-        alt.Tooltip(f"{category_field}:N", title=category_field),
-        alt.Tooltip(f"{value_field}:Q", title=value_title, format=value_format),
-    ]
+    """Make a bar chart and set its scale from zero to above the largest value."""
+    largest_value = 0
+    for row in rows:
+        if row[value_field] > largest_value:
+            largest_value = row[value_field]
 
-    if "Deliveries" in rows[0] and value_field != "Deliveries":
-        tooltip_fields.append(
-            alt.Tooltip("Deliveries:Q", title="Deliveries", format=",.0f")
-        )
+    axis_max = math.ceil(largest_value * 1.08)
+    if axis_max == 0:
+        axis_max = 1
+    if upper_limit is not None and axis_max > upper_limit:
+        axis_max = upper_limit
 
-    chart = (
-        alt.Chart(alt.Data(values=rows))
-        .mark_bar(color=bar_color, cornerRadiusEnd=5)
-        .encode(
-            x=alt.X(
-                f"{value_field}:Q",
-                title=value_title.title(),
-                scale=alt.Scale(domain=[0, axis_max], nice=False),
-                axis=alt.Axis(
-                    grid=True,
-                    gridColor="#29465f",
-                    labelColor="#dce8f3",
-                    titleColor="#e6edf7",
-                ),
-            ),
-            y=alt.Y(
-                f"{category_field}:N",
-                title=None,
-                sort=alt.SortField(field=value_field, order="descending"),
-                axis=alt.Axis(
-                    labelColor="#dce8f3",
-                    labelLimit=240,
-                ),
-            ),
-            tooltip=tooltip_fields,
-        )
-        .properties(
-            title=title,
-            height=max(220, min(620, len(rows) * 32)),
-        )
-        .configure(
-            background="#0b1f33",
-            axis=alt.Axis(
-                labelColor="#dce8f3",
-                titleColor="#e6edf7",
-                labelFontSize=12,
-                titleFontSize=13,
-            ),
-            title=alt.TitleConfig(
-                anchor="start",
-                color="#f1f5f9",
-                fontSize=16,
-            ),
-            view=alt.ViewConfig(stroke=None),
-        )
+    chart = alt.Chart(alt.Data(values=rows)).mark_bar(color=bar_color).encode(
+        x=alt.X(
+            f"{value_field}:Q",
+            scale=alt.Scale(domain=[0, axis_max], nice=False),
+        ),
+        y=alt.Y(
+            f"{category_field}:N",
+            sort=alt.SortField(field=value_field, order="descending"),
+        ),
     )
 
-    return chart
+    chart = chart.properties(title=title, height=max(220, len(rows) * 32))
+    return chart.configure(
+        background="#0b1f33",
+        axis=alt.Axis(
+            labelColor="#dce8f3",
+            titleColor="#e6edf7",
+            gridColor="#29465f",
+        ),
+        title=alt.TitleConfig(color="#f1f5f9", anchor="start"),
+        view=alt.ViewConfig(stroke=None),
+    )
 
 
 def find_pattern_extremes(comparison_rows, status):
@@ -491,68 +462,6 @@ def find_pattern_extremes(comparison_rows, status):
             lowest = row
 
     return highest, lowest
-
-
-def apply_delivery_theme():
-    """Apply a navy, blue, and green theme with high text contrast."""
-    st.markdown(
-        """
-        <style>
-        .stApp {
-            background-color: #071a2c !important;
-        }
-        [data-testid="stAppViewContainer"] {
-            background-color: #071a2c !important;
-        }
-        [data-testid="stMain"] {
-            background-color: #071a2c !important;
-            color: #e6edf7 !important;
-        }
-        [data-testid="stMain"] * {
-            color: #e6edf7 !important;
-        }
-        [data-testid="stSidebar"] {
-            background-color: #0b2138 !important;
-        }
-        [data-testid="stSidebar"] * {
-            color: #e6edf7 !important;
-        }
-        [data-testid="stSidebar"] [data-baseweb="tag"],
-        [data-testid="stSidebar"] [data-baseweb="tag"] * {
-            background-color: #174a3a !important;
-            color: #d9fbe6 !important;
-        }
-        [data-testid="stHeader"] {
-            background-color: transparent !important;
-        }
-        [data-testid="stMetric"] {
-            background-color: #102a43;
-            border: 1px solid #234661;
-            border-left: 4px solid #2e8b57;
-            border-radius: 8px;
-            padding: 12px 16px;
-        }
-        [data-testid="stButton"] button {
-            background-color: #176b4a;
-            border: 1px solid #2e8b57;
-            border-radius: 7px;
-            color: #e6edf7 !important;
-        }
-        [data-testid="stButton"] button:hover {
-            background-color: #20865d;
-            border-color: #1b7a50;
-            color: #f1f5f9 !important;
-        }
-        #vg-tooltip-element,
-        .vega-tooltip {
-            background-color: #102a43 !important;
-            border: 1px solid #2e8b57 !important;
-            color: #e6edf7 !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
 
 
 def show_dashboard_summary(records, matching_records):
@@ -620,6 +529,11 @@ def show_record_explorer(matching_records):
     st.dataframe(matching_records, width="stretch", hide_index=True)
 
 
+def format_column_name(column):
+    """Make a CSV column name easier to read in the interface."""
+    return column.replace("_", " ").title()
+
+
 def show_statistics(matching_records):
     """Show hand-calculated statistics and a top or bottom ten ranking."""
     st.header("Statistics and rankings")
@@ -630,7 +544,7 @@ def show_statistics(matching_records):
     numeric_column = st.selectbox(
         "Choose a numeric field",
         options=STATISTIC_COLUMNS,
-        format_func=lambda column: column.replace("_", " ").title(),
+        format_func=format_column_name,
     )
     direction = st.radio("Ranking", ("Top 10", "Bottom 10"), horizontal=True)
     numeric_values = [record[numeric_column] for record in matching_records]
@@ -648,7 +562,7 @@ def show_statistics(matching_records):
     st.write(f"Minimum: **{summary['Minimum']:g}**")
     st.write(f"Maximum: **{summary['Maximum']:g}**")
 
-    st.subheader(f"{direction} by {numeric_column.replace('_', ' ')}")
+    st.subheader(f"{direction} by {format_column_name(numeric_column)}")
     ranked_records = insertion_sort_records(
         matching_records,
         numeric_column,
@@ -666,7 +580,7 @@ def show_statistics(matching_records):
     for record in ranked_records[:10]:
         ranking_row = {}
         for column in useful_columns:
-            ranking_row[column.replace("_", " ").title()] = record[column]
+            ranking_row[format_column_name(column)] = record[column]
         ranking_rows.append(ranking_row)
 
     st.dataframe(ranking_rows, width="stretch", hide_index=True)
@@ -714,7 +628,7 @@ def show_patterns(matching_records):
         st.info("There are no groups to display.")
         return
 
-    statuses = sorted({record["status"] for record in matching_records})
+    statuses = get_options(matching_records, "status")
     selected_status = st.selectbox("Show this status in the chart", statuses)
     chart_rows = make_summary_chart_data(comparison_rows, selected_status)
 
@@ -735,28 +649,32 @@ def show_patterns(matching_records):
 
     highest, lowest = find_pattern_extremes(comparison_rows, selected_status)
     st.subheader("What stands out")
+    rate_column = selected_status + " %"
+    highest_rate = highest[rate_column]
+    lowest_rate = lowest[rate_column]
+
     if highest["Group"] == lowest["Group"]:
         st.info(
             f"{highest['Group']} has the only displayed group share: "
-            f"{highest[f'{selected_status} %']:.1f}%."
+            f"{highest_rate:.1f}%."
         )
-    elif highest[f"{selected_status} %"] == lowest[f"{selected_status} %"]:
+    elif highest_rate == lowest_rate:
         st.info(
             f"All displayed groups have the same {selected_status} share "
-            f"({highest[f'{selected_status} %']:.1f}%)."
+            f"({highest_rate:.1f}%)."
         )
     else:
         high_column, low_column = st.columns(2)
         high_column.metric(
             "Highest share",
             highest["Group"],
-            f"{highest[f'{selected_status} %']:.1f}% of "
+            f"{highest_rate:.1f}% of "
             f"{highest['Deliveries']} deliveries",
         )
         low_column.metric(
             "Lowest share",
             lowest["Group"],
-            f"{lowest[f'{selected_status} %']:.1f}% of "
+            f"{lowest_rate:.1f}% of "
             f"{lowest['Deliveries']} deliveries",
         )
 
@@ -807,13 +725,13 @@ def make_sidebar(records):
         ("Overview", "Explore records", "Statistics and rankings", "Patterns", "Help"),
     )
 
-    status_options = sorted({record["status"] for record in records})
-    priority_options = sorted({record["priority"] for record in records})
-    location_options = sorted({record["location_id"] for record in records})
-    customer_options = sorted({record["customer_id"] for record in records})
-    depot_options = sorted({record["depot_id"] for record in records})
-    driver_options = sorted({record["driver_id"] for record in records})
-    vehicle_options = sorted({record["vehicle_id"] for record in records})
+    status_options = get_options(records, "status")
+    priority_options = get_options(records, "priority")
+    location_options = get_options(records, "location_id")
+    customer_options = get_options(records, "customer_id")
+    depot_options = get_options(records, "depot_id")
+    driver_options = get_options(records, "driver_id")
+    vehicle_options = get_options(records, "vehicle_id")
     first_date = min(record["date"] for record in records)
     last_date = max(record["date"] for record in records)
 
@@ -830,16 +748,12 @@ def make_sidebar(records):
     }
 
     with st.sidebar.expander("Filters", expanded=False):
-        if st.session_state.get("filter_state_version") != 2:
-            for key, default_value in default_values.items():
+        for key, default_value in default_values.items():
+            if key not in st.session_state:
                 st.session_state[key] = default_value
-            st.session_state["filter_state_version"] = 2
-        else:
-            for key, default_value in default_values.items():
-                if key not in st.session_state:
-                    st.session_state[key] = default_value
 
         if st.button("Reset filters"):
+            # Empty choices mean that this filter does not narrow the data.
             for key, default_value in default_values.items():
                 st.session_state[key] = default_value
             st.rerun()
@@ -911,7 +825,6 @@ def make_sidebar(records):
 def main():
     """Load the records and show the selected part of the dashboard."""
     st.set_page_config(page_title="Delivery Performance Explorer", layout="wide")
-    apply_delivery_theme()
     st.title("Delivery Performance Explorer")
     st.caption("A quick view of delivery outcomes, with filters and pattern clues.")
 
